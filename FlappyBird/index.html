@@ -3,259 +3,104 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Flappy Bird AI (Genetikus Algoritmus)</title>
+    <title>Flappy Bird AI</title>
     <style>
         body {
             margin: 0;
-            background: #222;
-            color: white;
-            font-family: sans-serif;
+            background: #1a1a1a;
+            color: #ffffff;
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
             display: flex;
             flex-direction: column;
             align-items: center;
             justify-content: center;
             height: 100vh;
+            overflow: hidden;
+            position: relative;
         }
         canvas {
-            border: 4px solid #fff;
+            border: 4px solid #333;
+            border-radius: 8px;
             background: #70c5ce;
+            box-shadow: 0 12px 36px rgba(0,0,0,0.5);
             display: block;
+            margin-top: 5px;
         }
         #info {
-            margin-top: 15px;
-            font-size: 18px;
+            margin-top: 5px;
+            font-size: 16px;
+            text-align: center;
+            background: rgba(0, 0, 0, 0.5);
+            padding: 5px 20px;
+            border-radius: 20px;
+            backdrop-filter: blur(5px);
         }
+        .stat-value {
+            font-weight: bold;
+            color: #00e5ff;
+        }
+        .top-left-panel {
+            position: absolute;
+            top: 20px;
+            left: 20px;
+            background: rgba(20, 20, 20, 0.9);
+            padding: 20px;
+            border-radius: 12px;
+            border: 1px solid #333;
+            display: flex;
+            flex-direction: column;
+            gap: 12px;
+            box-shadow: 0 8px 24px rgba(0,0,0,0.4);
+            backdrop-filter: blur(10px);
+        }
+        .panel-title {
+            font-size: 12px;
+            font-weight: 800;
+            color: #aaaaaa;
+            text-transform: uppercase;
+            letter-spacing: 1px;
+            margin-bottom: 4px;
+        }
+        button {
+            padding: 12px 18px;
+            font-size: 13px;
+            font-weight: bold;
+            border: none;
+            border-radius: 6px;
+            cursor: pointer;
+            transition: all 0.2s ease;
+        }
+        .btn-toggle { background: #0288d1; color: white; }
+        .btn-toggle:hover { background: #01579b; transform: translateY(-1px); }
+        .btn-save { background: #2e7d32; color: white; }
+        .btn-save:hover { background: #1b5e20; transform: translateY(-1px); }
+        #modeStatus { font-weight: bold; color: #ffca28; }
     </style>
 </head>
 <body>
 
-    <canvas id="gameCanvas" width="400" height="600"></canvas>
-    <div id="info">
-        Generáció: <span id="gen">1</span> | 
-        Élő madarak: <span id="alive">0</span> | 
-        Legmagasabb pontszám: <span id="high">0</span> |
-        Jelenlegi pontszám: <span id="current">0</span>
+    <div class="top-left-panel">
+        <div class="panel-title" style="text-align: center;">Rendszervezérlés</div>
+        <button class="btn-toggle" onclick="toggleMode()">ÜZEMMÓD VÁLTÁS</button>
+        <button class="btn-save" id="saveBtn" onclick="downloadThinking()">Aktuális AI Mentése</button>
     </div>
 
-<script>
-const canvas = document.getElementById("gameCanvas");
-const ctx = canvas.getContext("2d");
-
-// --- BEÁLLÍTÁSOK ---
-const POPULATION_SIZE = 50; // Hány madár induljon egyszerre
-const MUTATION_RATE = 0.1;  // Mutációs ráta (10%)
-
-let birds = [];
-let savedBirds = [];
-let pipes = [];
-let counter = 0;
-let generation = 1;
-let highScore = 0;
-let currentScore = 0;
-let currentBestScore = 0;
-
-// --- EGYSZERŰ NEURÁLIS HÁLÓZAT (A madár agya) ---
-class NeuralNetwork {
-    constructor(weights) {
-        if (weights) {
-            this.weights = [...weights];
-        } else {
-            // 3 input: madár Y, következő cső X, következő cső résének közepe Y
-            // 1 output: ugrás vagy sem
-            this.weights = Array.from({ length: 4 }, () => Math.random() * 2 - 1);
-        }
-    }
-
-    // Döntéshozatal (egyszerű lineáris kombináció + aktiválás)
-    predict(inputs) {
-        let sum = 0;
-        for (let i = 0; i < inputs.length; i++) {
-            sum += inputs[i] * this.weights[i];
-        }
-        sum += this.weights[3]; // Bias (eltolás)
-        return sum > 0; // Ha pozitív, ugrik
-    }
-
-    // Mutáció: kicsit megváltoztatjuk a súlyokat
-    mutate() {
-        this.weights = this.weights.map(w => {
-            if (Math.random() < MUTATION_RATE) {
-                return w + (Math.random() * 0.5 - 0.25);
-            }
-            return w;
-        });
-    }
-}
-
-// --- MADÁR OSZTÁLY ---
-class Bird {
-    constructor(brain) {
-        this.x = 60;
-        this.y = canvas.height / 2;
-        this.r = 12;
-        this.gravity = 0.6;
-        this.velocity = 0;
-        this.lift = -10;
-        this.score = 0; // Fitness érték (meddig élt)
-        
-        this.brain = brain ? brain : new NeuralNetwork();
-    }
-
-    up() {
-        this.velocity = this.lift;
-    }
-
-    think(closestPipe) {
-        if (!closestPipe) return;
-        
-        // Inputok normalizálása (0 és 1 közé szorítása a jobb tanulásért)
-        let inputs = [
-            this.y / canvas.height,
-            closestPipe.x / canvas.width,
-            closestPipe.top / canvas.height
-        ];
-
-        if (this.brain.predict(inputs)) {
-            this.up();
-        }
-    }
-
-    update() {
-        this.score++; // Minden frame-ért kap pontot, amit túlél
-        this.velocity += this.gravity;
-        this.y += this.velocity;
-
-        // Ne essen ki a pályáról
-        if (this.y > canvas.height) this.y = canvas.height;
-        if (this.y < 0) this.y = 0;
-    }
-
-    draw() {
-        ctx.fillStyle = "rgba(255, 255, 0, 0.4)"; // Félig átlátszó sárga, hogy látszódjon a tömeg
-        ctx.beginPath();
-        ctx.arc(this.x, this.y, this.r, 0, Math.PI * 2);
-        ctx.fill();
-    }
-}
-
-// --- CSŐ OSZTÁLY ---
-class Pipe {
-    constructor() {
-        this.spacing = 200; // A rés mérete
-        this.top = Math.random() * (canvas.height / 2) + 50;
-        this.bottom = canvas.height - (this.top + this.spacing);
-        this.x = canvas.width;
-        this.w = 50;
-        this.speed = 3;
-    }
-
-    hits(bird) {
-        if (bird.y - bird.r < this.top || bird.y + bird.r > canvas.height - this.bottom) {
-            if (bird.x + bird.r > this.x && bird.x - bird.r < this.x + this.w) {
-                return true;
-            }
-        }
-        return false;
-    }
-
-    update() {
-        this.x -= this.speed;
-    }
-
-    draw() {
-        ctx.fillStyle = "#2e7d32";
-        ctx.fillRect(this.x, 0, this.w, this.top);
-        ctx.fillRect(this.x, canvas.height - this.bottom, this.w, this.bottom);
-    }
-}
-
-// --- JÁTÉK RESTART & EVOLÚCIÓ ---
-function nextGeneration() {
-    generation++;
-    document.getElementById("gen").innerText = generation;
+    <canvas id="gameCanvas" width="400" height="600"></canvas>
     
-    // Kiválasztjuk a legjobb madarat (Fitness Selection)
-    let bestBird = savedBirds.reduce((max, bird) => bird.score > max.score ? bird : max, savedBirds[0]);
-    
-    birds = [];
-    for (let i = 0; i < POPULATION_SIZE; i++) {
-        // Klónozzuk a legjobbat, és mutáljuk az új generációt
-        let childBrain = new NeuralNetwork(bestBird.brain.weights);
-        if (i > 0) childBrain.mutate(); // A legelsőt (a bajnokot) mutáció nélkül hagyjuk meg
-        birds.push(new Bird(childBrain));
-    }
-    savedBirds = [];
-    pipes = [];
-    counter = 0;
-}
+    <div id="info">
+        Mód: <span id="modeStatus">Betanítás (Tömeges)</span><br> 
+        <div id="status"style="display: block;">Generáció: <span id="gen" class="stat-value">1</span> | 
+        Élő: <span id="alive" class="stat-value">0</span></div>
+        Rekord: <span id="high" class="stat-value">0</span> |
+        Aktuális: <span id="current" class="stat-value">0</span>
+    </div>
 
-// --- INICIALIZÁLÁS ---
-for (let i = 0; i < POPULATION_SIZE; i++) {
-    birds.push(new Bird());
-}
+    <script>
+        window.mentettAgy = [0, 0, 0, 0]; 
+    </script>
 
-// --- FŐ JÁTÉK HUROK ---
-function loop() {
-    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    <script src="gondolkodas.js" onerror="console.log('Nincs még gondolkodas.js a mappában. Alapértelmezett agy aktív.')"></script>
 
-    // Csövek generálása
-    if (counter % 100 === 0) {
-        pipes.push(new Pipe());
-    }
-    counter++;
-
-    // Megkeressük a legközelebbi csövet, ami a madarak előtt van
-    let closestPipe = null;
-    for (let i = 0; i < pipes.length; i++) {
-        if (pipes[i].x + pipes[i].w > 60) {
-            closestPipe = pipes[i];
-            break;
-        }
-    }
-
-    // Csövek frissítése és kirajzolása
-    for (let i = pipes.length - 1; i >= 0; i--) {
-        pipes[i].update();
-        pipes[i].draw();
-
-        // Madarak ütközésvizsgálata
-        for (let j = birds.length - 1; j >= 0; j--) {
-            if (pipes[i].hits(birds[j]) || birds[j].y >= canvas.height || birds[j].y <= 0) {
-                savedBirds.push(birds.splice(j, 1)[0]); // Meghalt, elmentjük a pontszámát
-            }
-        }
-
-        if (pipes[i].x + pipes[i].w < 0) {
-            pipes.splice(i, 1);
-            currentScore++;
-            document.getElementById("current").innerText = currentScore;
-            if (currentScore > highScore) {
-                highScore = currentScore;
-                document.getElementById("high").innerText = highScore;
-            }
-        }
-    }
-
-    // Madarak gondolkodása és mozgatása
-    for (let bird of birds) {
-        bird.think(closestPipe);
-        bird.update();
-        bird.draw();
-    }
-
-    // Ha minden madár meghalt, jön a következő generáció
-    if (birds.length === 0) {
-        currentScore = 0;
-        document.getElementById("current").innerText = currentScore;
-        nextGeneration();
-    }
-
-    document.getElementById("alive").innerText = birds.length;
-    requestAnimationFrame(loop);
-}
-
-loop();
-</script>
-
+    <script src="game.js"></script>
 </body>
 </html>
